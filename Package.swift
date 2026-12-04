@@ -138,6 +138,51 @@ let swiftBuildSettings: [SwiftSetting] = [
     .enableExperimentalFeature("TildeSendable")
 ]
 
+// FOUNDATION_BUILD_NETWORKING=NO and FOUNDATION_BUILD_XML=NO leave out FoundationNetworking and
+// FoundationXML and their tests, for platforms where libcurl or libxml2 isn't available to the build.
+let buildNetworking = Context.environment["FOUNDATION_BUILD_NETWORKING"] != "NO"
+let buildXML = Context.environment["FOUNDATION_BUILD_XML"] != "NO"
+
+let networkingTestFiles = [
+    "FTPServer.swift",
+    "HTTPServer.swift",
+    "TestCachedURLResponse.swift",
+    "TestDataURLProtocol.swift",
+    "TestHTTPCookie.swift",
+    "TestHTTPCookieStorage.swift",
+    "TestHTTPURLResponse.swift",
+    "TestNSURLRequest.swift",
+    "TestURLCache.swift",
+    "TestURLCredential.swift",
+    "TestURLCredentialStorage.swift",
+    "TestURLProtectionSpace.swift",
+    "TestURLProtocol.swift",
+    "TestURLRequest.swift",
+    "TestURLResponse.swift",
+    "TestURLSession.swift",
+    "TestURLSessionFTP.swift",
+]
+let xmlTestFiles = [
+    "TestXMLDocument.swift",
+    "TestXMLParser.swift",
+]
+
+var optionalTargetDependencies: [Target.Dependency] = []
+var testSwiftSettings: [SwiftSetting] = []
+var testExcludes: [String] = []
+if buildNetworking {
+    optionalTargetDependencies.append("FoundationNetworking")
+} else {
+    testSwiftSettings.append(.define("FOUNDATION_NO_NETWORKING"))
+    testExcludes += networkingTestFiles
+}
+if buildXML {
+    optionalTargetDependencies.append("FoundationXML")
+} else {
+    testSwiftSettings.append(.define("FOUNDATION_NO_XML"))
+    testExcludes += xmlTestFiles
+}
+
 var dependencies: [Package.Dependency] = []
 
 if let useLocalDepsEnv = Context.environment["SWIFTCI_USE_LOCAL_DEPS"] {
@@ -308,12 +353,10 @@ let package = Package(
             name: "xdgTestHelper",
             dependencies: [
                 "Foundation",
-                "FoundationXML",
-                "FoundationNetworking"
-            ],
+            ] + optionalTargetDependencies,
             swiftSettings: [
                 .swiftLanguageMode(.v6)
-            ]
+            ] + testSwiftSettings
         ),
             // swift-corelibs-foundation has a copy of XCTest's sources so:
             // (1) we do not depend on the toolchain's XCTest, which depends on toolchain's Foundation, which we cannot pull in at the same time as a Foundation package
@@ -336,19 +379,28 @@ let package = Package(
             name: "TestFoundation",
             dependencies: [
                 "Foundation",
-                "FoundationXML",
-                "FoundationNetworking",
                 "XCTest",
                 "Testing",
                 .target(name: "xdgTestHelper", condition: .when(platforms: [.linux, .android, .windows, .custom("freebsd")]))
-            ],
+            ] + optionalTargetDependencies,
+            exclude: testExcludes,
             resources: [
                 .copy("Foundation/Resources")
             ],
             swiftSettings: [
                 .define("NS_FOUNDATION_ALLOWS_TESTABLE_IMPORT"),
                 .swiftLanguageMode(.v6)
-            ]
+            ] + testSwiftSettings
         ),
     ]
 )
+
+var excludedTargets: Set<String> = []
+if !buildNetworking {
+    excludedTargets.formUnion(["FoundationNetworking", "_CFURLSessionInterface", "Clibcurl"])
+}
+if !buildXML {
+    excludedTargets.formUnion(["FoundationXML", "_CFXMLInterface", "Clibxml2"])
+}
+package.targets.removeAll { excludedTargets.contains($0.name) }
+package.products.removeAll { excludedTargets.contains($0.name) }

@@ -336,6 +336,7 @@ class TestNSKeyedArchiver : XCTestCase {
         }
     }
 
+#if !FOUNDATION_NO_NETWORKING
     func test_archiveRootObject_URLRequest() {
         let filePath = NSTemporaryDirectory() + "testdir\(NSUUID().uuidString)"
         let url = URL(string: "http://swift.org")!
@@ -348,5 +349,6 @@ class TestNSKeyedArchiver : XCTestCase {
             XCTFail("Failed to clean up file")
         }
     }
+#endif
 
 }

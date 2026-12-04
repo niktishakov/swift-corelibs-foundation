@@ -19,7 +19,6 @@ jobs:
       android_sdk_versions: '["nightly-main"]'
       android_sdk_triples: '["aarch64-unknown-linux-android23", "armv7-unknown-linux-android23", "x86_64-unknown-linux-android26"]'
       enable_android_sdk_checks: true
-      android_sdk_pre_build_command: .github/scripts/android-headers.sh
       android_sdk_build_command: .github/scripts/android-swift-build.sh
 
   soundness:
