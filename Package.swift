@@ -175,6 +175,10 @@ if buildNetworking {
 } else {
     testSwiftSettings.append(.define("FOUNDATION_NO_NETWORKING"))
     testExcludes += networkingTestFiles
+    if buildXML {
+        // Some of its tests use the HTTP server.
+        testExcludes.append("Foundation/TestXMLDocument.swift")
+    }
 }
 if buildXML {
     optionalTargetDependencies.append("FoundationXML")
