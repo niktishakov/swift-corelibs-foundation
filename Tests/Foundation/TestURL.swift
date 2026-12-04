@@ -776,6 +776,7 @@ class TestURL : XCTestCase {
         }
     }
     
+#if !FOUNDATION_NO_NETWORKING
     func test_dataFromNonFileURL() {
         do {
             // Tests the up-call to FoundationNetworking to perform the network request
@@ -787,6 +788,7 @@ class TestURL : XCTestCase {
             }
         }
     }
+#endif
 
     // MARK: -
 

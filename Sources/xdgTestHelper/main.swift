@@ -13,7 +13,7 @@ import SwiftFoundationNetworking
 import SwiftFoundationXML
 #else
 import Foundation
-#if canImport(FoundationNetworking)
+#if canImport(FoundationNetworking) && !FOUNDATION_NO_NETWORKING
 import FoundationNetworking
 #endif
 #endif
@@ -31,6 +31,7 @@ enum HelperCheckStatus : Int32 {
 }
 
 
+#if !FOUNDATION_NO_NETWORKING
 class XDGCheck {
     static func run() -> Never {
         let storage = HTTPCookieStorage.shared
@@ -62,6 +63,7 @@ class XDGCheck {
         exit(HelperCheckStatus.ok.rawValue)
     }
 }
+#endif
 
 #if !os(Windows)
 // -----
@@ -226,8 +228,10 @@ guard let arg = arguments.next() else {
 }
 
 switch arg {
+#if !FOUNDATION_NO_NETWORKING
 case "--xdgcheck":
     XDGCheck.run()
+#endif
     
 case "--getcwd":
     print(FileManager.default.currentDirectoryPath)
