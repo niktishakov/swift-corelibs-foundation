@@ -16,10 +16,10 @@
 @_exported import SwiftXCTest
 #else
 @_exported import Foundation
-#if canImport(FoundationNetworking)
+#if canImport(FoundationNetworking) && !FOUNDATION_NO_NETWORKING
 @_exported import FoundationNetworking
 #endif
-#if canImport(FoundationXML)
+#if canImport(FoundationXML) && !FOUNDATION_NO_XML
 @_exported import FoundationXML
 #endif
 @_exported import XCTest

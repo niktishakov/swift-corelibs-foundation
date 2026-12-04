@@ -653,6 +653,7 @@ class TestNSArray : XCTestCase {
         }
     }
 
+#if !FOUNDATION_NO_XML
     @available(*, deprecated) // test of deprecated API, suppress deprecation warning
     func test_writeToFile() {
         let testFilePath = createTestFile("TestFileOut.txt", _contents: Data(capacity: 234))
@@ -677,6 +678,7 @@ class TestNSArray : XCTestCase {
             XCTFail("Temporary file creation failed")
         }
     }
+#endif
 
     func test_readWriteURL() {
         let data = NSArray(arrayLiteral: "one", "two", "three", "four", "five")
