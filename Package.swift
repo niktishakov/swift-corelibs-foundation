@@ -144,27 +144,27 @@ let buildNetworking = Context.environment["FOUNDATION_BUILD_NETWORKING"] != "NO"
 let buildXML = Context.environment["FOUNDATION_BUILD_XML"] != "NO"
 
 let networkingTestFiles = [
-    "FTPServer.swift",
-    "HTTPServer.swift",
-    "TestCachedURLResponse.swift",
-    "TestDataURLProtocol.swift",
-    "TestHTTPCookie.swift",
-    "TestHTTPCookieStorage.swift",
-    "TestHTTPURLResponse.swift",
-    "TestNSURLRequest.swift",
-    "TestURLCache.swift",
-    "TestURLCredential.swift",
-    "TestURLCredentialStorage.swift",
-    "TestURLProtectionSpace.swift",
-    "TestURLProtocol.swift",
-    "TestURLRequest.swift",
-    "TestURLResponse.swift",
-    "TestURLSession.swift",
-    "TestURLSessionFTP.swift",
+    "Foundation/FTPServer.swift",
+    "Foundation/HTTPServer.swift",
+    "Foundation/TestCachedURLResponse.swift",
+    "Foundation/TestDataURLProtocol.swift",
+    "Foundation/TestHTTPCookie.swift",
+    "Foundation/TestHTTPCookieStorage.swift",
+    "Foundation/TestHTTPURLResponse.swift",
+    "Foundation/TestNSURLRequest.swift",
+    "Foundation/TestURLCache.swift",
+    "Foundation/TestURLCredential.swift",
+    "Foundation/TestURLCredentialStorage.swift",
+    "Foundation/TestURLProtectionSpace.swift",
+    "Foundation/TestURLProtocol.swift",
+    "Foundation/TestURLRequest.swift",
+    "Foundation/TestURLResponse.swift",
+    "Foundation/TestURLSession.swift",
+    "Foundation/TestURLSessionFTP.swift",
 ]
 let xmlTestFiles = [
-    "TestXMLDocument.swift",
-    "TestXMLParser.swift",
+    "Foundation/TestXMLDocument.swift",
+    "Foundation/TestXMLParser.swift",
 ]
 
 var optionalTargetDependencies: [Target.Dependency] = []
