@@ -155,6 +155,7 @@ class TestNSDictionary : XCTestCase {
         XCTAssertTrue(dictMutableCopy2 == dictMutableCopy1)
     }
 
+#if !FOUNDATION_NO_XML
     func test_writeToFile() {
         let testFilePath = createTestFile("TestFileOut.txt", _contents: Data(capacity: 256))
         if let _ = testFilePath {
@@ -178,6 +179,7 @@ class TestNSDictionary : XCTestCase {
             XCTFail("Temporary file creation failed")
         }
     }
+#endif
     
     @available(*, deprecated) // test of deprecated API, suppress deprecation warning
     func test_initWithContentsOfFile() {
