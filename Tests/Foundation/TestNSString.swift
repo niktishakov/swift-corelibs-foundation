@@ -350,6 +350,7 @@ class TestNSString: LoopbackServerTest {
             XCTFail("Unable to init NSString from contentsOf:encoding:")
         }
 
+#if !FOUNDATION_NO_NETWORKING
         let url = URL(string: "http://127.0.0.1:\(TestURLSession.serverPort)/NSString-ISO-8859-1-data.txt")!
         var enc: UInt = 0
         let contents = try? NSString(contentsOf: url, usedEncoding: &enc)
@@ -359,6 +360,7 @@ class TestNSString: LoopbackServerTest {
         if let contents = contents {
             XCTAssertEqual(contents, "This file is encoded as ISO-8859-1\nÀÁÂÃÄÅÿ\n±\n")
         }
+#endif
 
         guard let zeroFileURL = testBundle().url(forResource: "TestFileWithZeros", withExtension: "txt") else {
             XCTFail("Can't get URL for TestFileWithZeros.txt")

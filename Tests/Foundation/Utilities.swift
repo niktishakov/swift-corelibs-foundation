@@ -660,3 +660,8 @@ public func withTemporaryDirectory<R>(functionName: String = #function, block: (
 
     return try block(tmpDir, tmpDir.path)
 }
+
+#if FOUNDATION_NO_NETWORKING
+// HTTPServer.swift isn't built without FoundationNetworking.
+class LoopbackServerTest: XCTestCase {}
+#endif
