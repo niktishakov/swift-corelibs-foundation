@@ -15,7 +15,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        case: [old, fix1, fix2]
+        case: [old, fix2]
         san: [thread]
     steps:
       - uses: actions/checkout@v4
@@ -30,22 +30,32 @@ jobs:
           set +e
           bin=$(find -L .build -name BreakProbe -type f -perm -u+x | grep -v dSYM | head -1)
           tag="${{ matrix.case }}"
-          for bugs in 1 0; do
-            export TSAN_OPTIONS="exitcode=66 halt_on_error=0 report_bugs=$bugs"
-            for mode in saved bundle sync many; do
+          for keep in 1 0; do
+            if [ $keep = 1 ]; then export KEEP_THREADS=1; else unset KEEP_THREADS; fi
+            export TSAN_OPTIONS="exitcode=66 halt_on_error=0"
+            for mode in saved exit bundle sync many; do
+              [ $keep = 0 ] && case $mode in bundle|sync|many) continue;; esac
               n=40; case $mode in sync) n=10;; many) n=3;; esac
-              : > all.out; : > rc.txt; : > why.txt; rm -f noend.err
+              : > all.out; : > all.err; : > rc.txt
               for i in $(seq $n); do
                 export HOME=$(mktemp -d); mkdir -p "$HOME/.config"
                 [ $mode = saved ] && "$bin" seed > /dev/null 2>&1
                 timeout 400 "$bin" $mode > o.out 2> o.err; rc=$?
-                e=$(grep -c '^END' o.out); echo "end$e-rc$rc" >> rc.txt; cat o.out >> all.out
-                [ $e = 0 ] && { cp o.err noend.err; grep -E "nested bug|DEADLYSIGNAL|ERROR: |FATAL|CHECK failed|Fatal error" o.err | sed -E 's/[0-9]{3,}/N/g' | sort -u >> why.txt; }
+                echo "end$(grep -c '^END' o.out)-rc$rc-segv$(grep -c 'ERROR: ThreadSanitizer: SEGV' o.err)" >> rc.txt; cat o.out >> all.out; cat o.err >> all.err
               done
-              echo "RESULT $tag reports=$bugs $mode runs=$n bad=$(grep -c '^BAD' all.out) $(sort rc.txt | uniq -c | awk '{print $2"x"$1}' | tr '\n' ' ')"
-              sort why.txt | uniq -c | sort -rn | head -6 | sed "s#^#WHY $tag $mode #"
-              [ -f noend.err ] && { tail -12 noend.err | cut -c1-200 | sed "s#^#TAIL $tag $mode | #"; }
+              echo "RESULT $tag keep-threads=$keep $mode runs=$n bad=$(grep -c '^BAD' all.out) $(sort rc.txt | uniq -c | awk '{print $2"x"$1}' | tr '\n' ' ')"
+              grep '^SUMMARY: ' all.err | sed -E 's#/[^ ]*/##; s#:[0-9]+:[0-9]+##' | sort | uniq -c | sort -rn | head -14 | cut -c1-150 | sed "s#^#SUM $tag $mode #"
             done
+          done
+          unset KEEP_THREADS; export TSAN_OPTIONS="report_bugs=0 handle_segv=0"
+          for mode in bundle saved; do
+            for i in $(seq 25); do
+              export HOME=$(mktemp -d); mkdir -p "$HOME/.config"; "$bin" seed > /dev/null 2>&1
+              timeout 200 lldb -b -o run -k "bt 40" -k quit -- "$bin" $mode > l.txt 2>&1
+              grep -q "stop reason = signal SIGSEGV" l.txt && break
+            done
+            echo "STACK $tag $mode after $i tries"; grep -A45 "stop reason = signal SIGSEGV" l.txt | cut -c1-230 | head -50 | sed "s#^#STACK | #"
+            grep -q SIGSEGV l.txt || tail -8 l.txt | sed "s#^#STACK-NONE | #"
           done
           true
       - name: New test 20 times and the whole suite
