@@ -477,4 +477,25 @@ class TestUserDefaults : XCTestCase {
 		
 		NotificationCenter.default.removeObserver(observer)
 	}
+
+	func test_concurrentFirstUse() {
+		let threadCount = 4
+		let lock = NSLock()
+		nonisolated(unsafe) var missing: [String] = []
+
+		// The first use of a suite sets up its preferences, so each round uses a new suite.
+		for round in 0..<200 {
+			let suiteName = "org.swift.TestUserDefaults.\(UUID().uuidString)"
+			DispatchQueue.concurrentPerform(iterations: threadCount) { thread in
+				let defaults = UserDefaults(suiteName: suiteName)!
+				defaults.set("value", forKey: "key\(thread)")
+				if defaults.string(forKey: "key\(thread)") != "value" {
+					lock.withLock { missing.append("round \(round), key\(thread)") }
+				}
+			}
+			UserDefaults.standard.removePersistentDomain(forName: suiteName)
+		}
+
+		XCTAssertEqual(missing, [])
+	}
 }
