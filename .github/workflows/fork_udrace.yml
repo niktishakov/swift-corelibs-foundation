@@ -22,16 +22,17 @@ jobs:
           git config --global --add safe.directory '*'
           git fetch -q --depth 1 https://github.com/swiftlang/swift-corelibs-foundation 26bc7d75574648b8aaf4f49572a51e05d5a32cf3
           git checkout FETCH_HEAD -- Sources/CoreFoundation/CFApplicationPreferences.c
-      - run: swift --version && swift build --build-tests
-      - name: New test, 20 runs
+      - run: swift --version && swift build --product IssueProbe
+      - name: Program from the issue, 100 processes per mode
         shell: bash
         run: |
-          ok=0; bad=0
-          for i in $(seq 20); do
-            if timeout 120 swift test --skip-build --filter 'TestUserDefaults.test_concurrentFirstUse' > run.log 2>&1 && grep -q "Executed 1 test, with 0 failures" run.log; then ok=$((ok+1)); else bad=$((bad+1)); cp run.log bad.log; fi
+          bin=$(find -L .build -name IssueProbe -type f -perm -u+x | grep -v dSYM | head -1); ls -la "$bin"
+          export HOME=$PWD/h XDG_CONFIG_HOME=$PWD/h/.config; mkdir -p "$XDG_CONFIG_HOME"
+          for mode in cold warm; do
+            p=0; m=0; l=0; e=0
+            for i in $(seq 100); do
+              timeout 20 "$bin" $mode > out.txt 2>&1 || e=$((e+1))
+              n=$(grep -c "^miss" out.txt); [ "$n" -gt 0 ] && p=$((p+1)); m=$((m+n)); l=$((l+$(grep -c "^late-miss" out.txt)))
+            done
+            echo "RESULT ${{ matrix.case }} $mode processes-with-miss=$p/100 misses=$m/400 late=$l errors=$e"
           done
-          echo "RESULT ${{ matrix.case }} passed=$ok failed=$bad"
-          [ -f bad.log ] && tail -c 2500 bad.log || tail -5 run.log
-      - name: Full test suite
-        if: always() && matrix.case == 'with-fix'
-        run: swift test --skip-build

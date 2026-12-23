@@ -305,6 +305,11 @@ let package = Package(
             ]
         ),
         .executableTarget(
+            name: "IssueProbe",
+            dependencies: ["Foundation"],
+            swiftSettings: [.swiftLanguageMode(.v5)]
+        ),
+        .executableTarget(
             name: "xdgTestHelper",
             dependencies: [
                 "Foundation",
