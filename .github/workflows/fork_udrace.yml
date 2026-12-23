@@ -26,6 +26,7 @@ jobs:
       - name: Program from the issue, 100 processes per mode
         shell: bash
         run: |
+          set +e
           bin=$(find -L .build -name IssueProbe -type f -perm -u+x | grep -v dSYM | head -1); ls -la "$bin"
           export HOME=$PWD/h XDG_CONFIG_HOME=$PWD/h/.config; mkdir -p "$XDG_CONFIG_HOME"
           for mode in cold warm; do
