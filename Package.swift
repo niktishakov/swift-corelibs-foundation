@@ -305,6 +305,11 @@ let package = Package(
             ]
         ),
         .executableTarget(
+            name: "BreakProbe",
+            dependencies: ["Foundation"],
+            swiftSettings: [.swiftLanguageMode(.v5)]
+        ),
+        .executableTarget(
             name: "IssueProbe",
             dependencies: ["Foundation"],
             swiftSettings: [.swiftLanguageMode(.v5)]

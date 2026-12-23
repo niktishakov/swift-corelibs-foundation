@@ -1,4 +1,4 @@
-name: Fork UserDefaults first use
+name: Fork UserDefaults break test
 on:
   push:
     branches: [udrace-ci]
@@ -6,34 +6,51 @@ permissions:
   contents: read
 jobs:
   linux:
-    name: ${{ matrix.case }}
-    runs-on: ubuntu-24.04
-    container: swiftlang/swift:nightly-main-noble
-    timeout-minutes: 90
+    name: ${{ matrix.case }} ${{ matrix.san }} ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    container:
+      image: swiftlang/swift:nightly-main-noble
+      options: --security-opt seccomp=unconfined --cap-add SYS_PTRACE
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
-        case: [with-fix, without-fix]
+        case: [fix, old]
+        san: [none, thread, address]
+        os: [ubuntu-24.04]
+        include:
+          - {case: fix, san: none, os: ubuntu-24.04-arm}
+          - {case: old, san: none, os: ubuntu-24.04-arm}
     steps:
       - uses: actions/checkout@v4
       - name: Take the old source
-        if: matrix.case == 'without-fix'
+        if: matrix.case == 'old'
         run: |
           git config --global --add safe.directory '*'
           git fetch -q --depth 1 https://github.com/swiftlang/swift-corelibs-foundation 26bc7d75574648b8aaf4f49572a51e05d5a32cf3
           git checkout FETCH_HEAD -- Sources/CoreFoundation/CFApplicationPreferences.c
-      - run: swift --version && swift build --product IssueProbe
-      - name: Program from the issue, 100 processes per mode
+      - run: swift build --product BreakProbe ${{ matrix.san != 'none' && format('--sanitize {0}', matrix.san) || '' }}
+      - name: Attacks
         shell: bash
         run: |
           set +e
-          bin=$(find -L .build -name IssueProbe -type f -perm -u+x | grep -v dSYM | head -1); ls -la "$bin"
-          export HOME=$PWD/h XDG_CONFIG_HOME=$PWD/h/.config; mkdir -p "$XDG_CONFIG_HOME"
-          for mode in cold warm; do
-            p=0; m=0; l=0; e=0
-            for i in $(seq 100); do
-              timeout 20 "$bin" $mode > out.txt 2>&1 || e=$((e+1))
-              n=$(grep -c "^miss" out.txt); [ "$n" -gt 0 ] && p=$((p+1)); m=$((m+n)); l=$((l+$(grep -c "^late-miss" out.txt)))
+          bin=$(find -L .build -name BreakProbe -type f -perm -u+x | grep -v dSYM | head -1)
+          export TSAN_OPTIONS="exitcode=0 halt_on_error=0" ASAN_OPTIONS="detect_leaks=1"
+          N=100; [ "${{ matrix.san }}" = none ] || N=15
+          for mode in saved bundle sync many; do
+            p=0; b=0; hang=0; crash=0; : > all.txt
+            runs=$N; case $mode in sync|many) runs=$((N/5));; esac
+            for i in $(seq $runs); do
+              export HOME=$(mktemp -d) XDG_CONFIG_HOME=; mkdir -p "$HOME/.config"
+              [ $mode = saved ] && "$bin" seed > seed.txt 2>&1
+              timeout 60 "$bin" $mode > o.txt 2>&1; rc=$?
+              [ $rc = 124 ] && hang=$((hang+1)); [ $rc != 0 ] && [ $rc != 124 ] && { crash=$((crash+1)); cp o.txt crash-$mode.txt; }
+              n=$(grep -c "^BAD" o.txt); [ "$n" -gt 0 ] && p=$((p+1)); b=$((b+n)); cat o.txt >> all.txt
             done
-            echo "RESULT ${{ matrix.case }} $mode processes-with-miss=$p/100 misses=$m/400 late=$l errors=$e"
+            echo "RESULT ${{ matrix.case }}/${{ matrix.san }}/${{ runner.arch }} $mode runs=$runs bad-runs=$p bad=$b hangs=$hang nonzero-exit=$crash tsan=$(grep -c 'WARNING: ThreadSanitizer' all.txt) leaks=$(grep -c 'LeakSanitizer: detected' all.txt)"
+            [ $mode = saved ] && echo "seed: $(head -c 200 seed.txt | tr '\n' ' ')"
+            grep "^BAD" all.txt | sort | uniq -c | head -4
+            grep -A12 'WARNING: ThreadSanitizer' all.txt | grep -oE "#[0-3] [A-Za-z_]+[A-Za-z0-9_]*" | sort | uniq -c | sort -rn | head -14
+            [ -f crash-$mode.txt ] && { echo "--- crash $mode"; grep -vE "^BAD|^END" crash-$mode.txt | head -45; }
           done
+          true
