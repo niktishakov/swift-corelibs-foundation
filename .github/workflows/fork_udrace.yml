@@ -6,26 +6,20 @@ permissions:
   contents: read
 jobs:
   linux:
-    name: ${{ matrix.case }} ${{ matrix.san }} ${{ matrix.os }}
-    runs-on: ${{ matrix.os }}
+    name: ${{ matrix.case }} ${{ matrix.san }}
+    runs-on: ubuntu-24.04
     container:
       image: swiftlang/swift:nightly-main-noble
       options: --security-opt seccomp=unconfined --cap-add SYS_PTRACE
-    timeout-minutes: 60
+    timeout-minutes: 90
     strategy:
       fail-fast: false
       matrix:
-        case: [fix, old]
+        case: [old, fix1, fix2]
         san: [none, thread]
-        os: [ubuntu-24.04]
     steps:
       - uses: actions/checkout@v4
-      - name: Take the old source
-        if: matrix.case == 'old'
-        run: |
-          git config --global --add safe.directory '*'
-          git fetch -q --depth 1 https://github.com/swiftlang/swift-corelibs-foundation 26bc7d75574648b8aaf4f49572a51e05d5a32cf3
-          git checkout FETCH_HEAD -- Sources/CoreFoundation/CFApplicationPreferences.c
+      - run: cp .github/variants/${{ matrix.case }}.c Sources/CoreFoundation/CFApplicationPreferences.c
       - name: Locks that ThreadSanitizer understands (same behavior)
         if: matrix.san == 'thread'
         run: apt-get update -q >/dev/null; apt-get install -yq python3 >/dev/null; python3 .github/scripts_locks.py
@@ -36,24 +30,31 @@ jobs:
           set +e
           bin=$(find -L .build -name BreakProbe -type f -perm -u+x | grep -v dSYM | head -1)
           export TSAN_OPTIONS="exitcode=0 halt_on_error=0"
-          if [ "${{ matrix.san }}" = none ]; then
-            for k in 1 2 3; do
-              for i in $(seq 200); do "$bin" first; done | awk '/TIME/{print $2}' | sort -n > t.txt
-              echo "RESULT ${{ matrix.case }} first-read us: median=$(sed -n 100p t.txt) p95=$(sed -n 190p t.txt)"
-              echo "RESULT ${{ matrix.case }} wide us: $(for i in 1 2 3; do "$bin" wide; done | awk '/TIME/{print $2}' | tr '\n' ' ')"
-            done
-            exit 0
-          fi
+          tag="${{ matrix.case }}/${{ matrix.san }}"
           for mode in saved bundle sync many; do
-            n=10; [ $mode = many ] && n=2
-            hang=0; : > all.txt; t0=$(date +%s)
+            if [ "${{ matrix.san }}" = none ]; then n=300; case $mode in sync|many) n=40;; esac
+            else n=40; case $mode in sync) n=10;; many) n=3;; esac; fi
+            : > all.err; : > all.out; : > rc.txt; rm -f broken.err
             for i in $(seq $n); do
+              export HOME=$(mktemp -d); mkdir -p "$HOME/.config"
               [ $mode = saved ] && "$bin" seed > /dev/null 2>&1
-              timeout 300 "$bin" $mode > o.txt 2>&1; [ $? = 124 ] && hang=$((hang+1)); cat o.txt >> all.txt
+              timeout 400 "$bin" $mode > o.out 2> o.err; rc=$?
+              echo $rc >> rc.txt; [ $rc = 0 ] || cp o.err broken.err
+              cat o.out >> all.out; cat o.err >> all.err
             done
-            echo "RESULT ${{ matrix.case }}/tsan $mode runs=$n ended=$(grep -c '^END' all.txt) hangs=$hang bad=$(grep -c '^BAD' all.txt) reports=$(grep -c '^SUMMARY: ThreadSanitizer' all.txt) seconds=$(( $(date +%s) - t0 ))"
-            grep '^SUMMARY: ThreadSanitizer' all.txt | sed -E 's#/[^ ]*/##; s#:[0-9]+:[0-9]+##' | sort | uniq -c | sort -rn | head -25 | sed "s#^#SUM ${{ matrix.case }} $mode #"
-            cp all.txt "all-$mode.txt"
+            echo "RESULT $tag $mode runs=$n ended=$(grep -c '^END' all.out) bad=$(grep -c '^BAD' all.out) exit-codes=$(sort rc.txt | uniq -c | awk '{print $2"x"$1}' | tr '\n' ',')"
+            grep '^SUMMARY: ' all.err | sed -E 's#/[^ ]*/##; s#:[0-9]+:[0-9]+##' | sort | uniq -c | sort -rn | head -25 | sed "s#^#SUM $tag $mode #"
+            [ -f broken.err ] && { echo "BROKEN $tag $mode"; grep -nE "ERROR: |DEADLYSIGNAL|Fatal|FATAL|CHECK" broken.err | head; tail -40 broken.err | cut -c1-220; echo "BROKEN-END"; }
           done
-          grep -hB45 '^SUMMARY: ThreadSanitizer.*Preferences' all-*.txt | cut -c1-200 | head -150
           true
+      - name: New test 20 times and the whole suite
+        if: matrix.case == 'fix2' && matrix.san == 'none'
+        shell: bash
+        run: |
+          set +e
+          swift build --build-tests > b.log 2>&1 || { tail -40 b.log; exit 1; }
+          ok=0; for i in $(seq 20); do timeout 120 swift test --skip-build --filter 'TestUserDefaults.test_concurrentFirstUse' > run.log 2>&1 && grep -q "Executed 1 test, with 0 failures" run.log && ok=$((ok+1)); done
+          echo "RESULT fix2 new test passed $ok of 20"
+          swift test --skip-build > full.log 2>&1; rc=$?
+          echo "RESULT fix2 full suite exit=$rc $(grep 'Executed .* tests' full.log | tail -1)"; grep "error:" full.log | head -10
+          exit $rc

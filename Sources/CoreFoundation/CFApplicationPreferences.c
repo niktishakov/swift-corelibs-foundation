@@ -436,22 +436,21 @@ void _CFApplicationPreferencesSetStandardSearchList(_CFApplicationPreferences *a
 
 CF_PRIVATE _CFApplicationPreferences *_CFStandardApplicationPreferences(CFStringRef appName) {
     _CFApplicationPreferences *appPreferences = NULL;
-    _CFApplicationPreferences *newPreferences;
+    _CFApplicationPreferences *newPreferences = NULL;
 //    CFAssert(appName != kCFPreferencesAnyApplication, __kCFLogAssertion, "Cannot use any of the CFPreferences...App... functions with an appName of kCFPreferencesAnyApplication");
     __CFLock(&__CFApplicationPreferencesLock);
     if (__CFStandardUserPreferences) {
         appPreferences = (_CFApplicationPreferences *)CFDictionaryGetValue(__CFStandardUserPreferences, appName);
     }
+    if (!appPreferences) {
+        newPreferences = _CFApplicationPreferencesCreateWithUser(kCFPreferencesCurrentUser, appName);
+    }
     __CFUnlock(&__CFApplicationPreferencesLock);
-    if (appPreferences) {
+    if (!newPreferences) {
         return appPreferences;
     }
 
     // Other threads can use the preferences as soon as they are in the cache, so set up the search list first. Do that without the lock: looking up the domains can take the main bundle's lock.
-    newPreferences = _CFApplicationPreferencesCreateWithUser(kCFPreferencesCurrentUser, appName);
-    if (!newPreferences) {
-        return NULL;
-    }
     _CFApplicationPreferencesSetStandardSearchList(newPreferences);
 
     __CFLock(&__CFApplicationPreferencesLock);
