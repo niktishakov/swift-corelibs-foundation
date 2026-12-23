@@ -435,24 +435,40 @@ void _CFApplicationPreferencesSetStandardSearchList(_CFApplicationPreferences *a
 
 
 CF_PRIVATE _CFApplicationPreferences *_CFStandardApplicationPreferences(CFStringRef appName) {
-    _CFApplicationPreferences *appPreferences;
+    _CFApplicationPreferences *appPreferences = NULL;
+    _CFApplicationPreferences *newPreferences;
 //    CFAssert(appName != kCFPreferencesAnyApplication, __kCFLogAssertion, "Cannot use any of the CFPreferences...App... functions with an appName of kCFPreferencesAnyApplication");
     __CFLock(&__CFApplicationPreferencesLock);
-    if (!__CFStandardUserPreferences)  {
-        __CFStandardUserPreferences = CFDictionaryCreateMutable(kCFAllocatorSystemDefault, 0, & kCFTypeDictionaryKeyCallBacks, NULL);
+    if (__CFStandardUserPreferences) {
+        appPreferences = (_CFApplicationPreferences *)CFDictionaryGetValue(__CFStandardUserPreferences, appName);
     }
-    if (!__CFStandardUserPreferences) {
-        // Couldn't create
-        __CFUnlock(&__CFApplicationPreferencesLock);
+    __CFUnlock(&__CFApplicationPreferencesLock);
+    if (appPreferences) {
+        return appPreferences;
+    }
+
+    // Other threads can use the preferences as soon as they are in the cache, so set up the search list first. Do that without the lock: looking up the domains can take the main bundle's lock.
+    newPreferences = _CFApplicationPreferencesCreateWithUser(kCFPreferencesCurrentUser, appName);
+    if (!newPreferences) {
         return NULL;
     }
-    if ((appPreferences = (_CFApplicationPreferences *)CFDictionaryGetValue(__CFStandardUserPreferences, appName)) == NULL ) {
-        appPreferences = _CFApplicationPreferencesCreateWithUser(kCFPreferencesCurrentUser, appName);
-        CFDictionarySetValue(__CFStandardUserPreferences, appName, appPreferences);
-        __CFUnlock(&__CFApplicationPreferencesLock);
-        _CFApplicationPreferencesSetStandardSearchList(appPreferences);
-    } else {
-        __CFUnlock(&__CFApplicationPreferencesLock);
+    _CFApplicationPreferencesSetStandardSearchList(newPreferences);
+
+    __CFLock(&__CFApplicationPreferencesLock);
+    if (!__CFStandardUserPreferences) {
+        __CFStandardUserPreferences = CFDictionaryCreateMutable(kCFAllocatorSystemDefault, 0, & kCFTypeDictionaryKeyCallBacks, NULL);
+    }
+    if (__CFStandardUserPreferences) {
+        appPreferences = (_CFApplicationPreferences *)CFDictionaryGetValue(__CFStandardUserPreferences, appName);
+        if (!appPreferences) {
+            CFDictionarySetValue(__CFStandardUserPreferences, appName, newPreferences);
+            appPreferences = newPreferences;
+        }
+    }
+    __CFUnlock(&__CFApplicationPreferencesLock);
+    if (appPreferences != newPreferences) {
+        // Another thread added its preferences first, or the cache couldn't be created.
+        _CFDeallocateApplicationPreferences(newPreferences);
     }
     return appPreferences;
 }
