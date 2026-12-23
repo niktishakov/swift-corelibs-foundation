@@ -16,11 +16,8 @@ jobs:
       fail-fast: false
       matrix:
         case: [fix, old]
-        san: [none, thread, address]
+        san: [none, thread]
         os: [ubuntu-24.04]
-        include:
-          - {case: fix, san: none, os: ubuntu-24.04-arm}
-          - {case: old, san: none, os: ubuntu-24.04-arm}
     steps:
       - uses: actions/checkout@v4
       - name: Take the old source
@@ -29,28 +26,34 @@ jobs:
           git config --global --add safe.directory '*'
           git fetch -q --depth 1 https://github.com/swiftlang/swift-corelibs-foundation 26bc7d75574648b8aaf4f49572a51e05d5a32cf3
           git checkout FETCH_HEAD -- Sources/CoreFoundation/CFApplicationPreferences.c
+      - name: Locks that ThreadSanitizer understands (same behavior)
+        if: matrix.san == 'thread'
+        run: apt-get update -q >/dev/null; apt-get install -yq python3 >/dev/null; python3 .github/scripts_locks.py
       - run: swift build --product BreakProbe ${{ matrix.san != 'none' && format('--sanitize {0}', matrix.san) || '' }}
       - name: Attacks
         shell: bash
         run: |
           set +e
           bin=$(find -L .build -name BreakProbe -type f -perm -u+x | grep -v dSYM | head -1)
-          export TSAN_OPTIONS="exitcode=0 halt_on_error=0" ASAN_OPTIONS="detect_leaks=1"
-          N=100; [ "${{ matrix.san }}" = none ] || N=15
-          for mode in saved bundle sync many; do
-            p=0; b=0; hang=0; crash=0; : > all.txt
-            runs=$N; case $mode in sync|many) runs=$((N/5));; esac
-            for i in $(seq $runs); do
-              export HOME=$(mktemp -d) XDG_CONFIG_HOME=; mkdir -p "$HOME/.config"
-              [ $mode = saved ] && "$bin" seed > seed.txt 2>&1
-              timeout 60 "$bin" $mode > o.txt 2>&1; rc=$?
-              [ $rc = 124 ] && hang=$((hang+1)); [ $rc != 0 ] && [ $rc != 124 ] && { crash=$((crash+1)); cp o.txt crash-$mode.txt; }
-              n=$(grep -c "^BAD" o.txt); [ "$n" -gt 0 ] && p=$((p+1)); b=$((b+n)); cat o.txt >> all.txt
+          export TSAN_OPTIONS="exitcode=0 halt_on_error=0"
+          if [ "${{ matrix.san }}" = none ]; then
+            for k in 1 2 3; do
+              for i in $(seq 200); do "$bin" first; done | awk '/TIME/{print $2}' | sort -n > t.txt
+              echo "RESULT ${{ matrix.case }} first-read us: median=$(sed -n 100p t.txt) p95=$(sed -n 190p t.txt)"
+              echo "RESULT ${{ matrix.case }} wide us: $(for i in 1 2 3; do "$bin" wide; done | awk '/TIME/{print $2}' | tr '\n' ' ')"
             done
-            echo "RESULT ${{ matrix.case }}/${{ matrix.san }}/${{ runner.arch }} $mode runs=$runs bad-runs=$p bad=$b hangs=$hang nonzero-exit=$crash tsan=$(grep -c 'WARNING: ThreadSanitizer' all.txt) leaks=$(grep -c 'LeakSanitizer: detected' all.txt)"
-            [ $mode = saved ] && echo "seed: $(head -c 200 seed.txt | tr '\n' ' ')"
-            grep "^BAD" all.txt | sort | uniq -c | head -4
-            grep -A12 'WARNING: ThreadSanitizer' all.txt | grep -oE "#[0-3] [A-Za-z_]+[A-Za-z0-9_]*" | sort | uniq -c | sort -rn | head -14
-            [ -f crash-$mode.txt ] && { echo "--- crash $mode"; grep -vE "^BAD|^END" crash-$mode.txt | head -45; }
+            exit 0
+          fi
+          for mode in saved bundle sync many; do
+            n=10; [ $mode = many ] && n=2
+            hang=0; : > all.txt; t0=$(date +%s)
+            for i in $(seq $n); do
+              [ $mode = saved ] && "$bin" seed > /dev/null 2>&1
+              timeout 300 "$bin" $mode > o.txt 2>&1; [ $? = 124 ] && hang=$((hang+1)); cat o.txt >> all.txt
+            done
+            echo "RESULT ${{ matrix.case }}/tsan $mode runs=$n ended=$(grep -c '^END' all.txt) hangs=$hang bad=$(grep -c '^BAD' all.txt) reports=$(grep -c '^SUMMARY: ThreadSanitizer' all.txt) seconds=$(( $(date +%s) - t0 ))"
+            grep '^SUMMARY: ThreadSanitizer' all.txt | sed -E 's#/[^ ]*/##; s#:[0-9]+:[0-9]+##' | sort | uniq -c | sort -rn | head -25 | sed "s#^#SUM ${{ matrix.case }} $mode #"
+            cp all.txt "all-$mode.txt"
           done
+          grep -hB45 '^SUMMARY: ThreadSanitizer.*Preferences' all-*.txt | cut -c1-200 | head -150
           true

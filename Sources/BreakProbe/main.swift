@@ -52,6 +52,14 @@ case "many":     // many threads, many suites at once
         }
     }
     for r in 0..<150 { for i in 0..<32 where UserDefaults(suiteName: "many.\(r)")!.object(forKey: "k\(i)") as? Int != r { bad("many late") } }
+case "first":    // how long the first read takes when 8 threads start together
+    let c = ContinuousClock(), t0 = c.now
+    together(8) { _ in _ = UserDefaults.standard.string(forKey: "saved") }
+    print("TIME", (c.now - t0) / .microseconds(1))
+case "wide":     // 64 threads on the same new suite, 200 times
+    let c = ContinuousClock(), t0 = c.now
+    for r in 0..<200 { together(64) { i in _ = UserDefaults(suiteName: "wide.\(r)")!.object(forKey: "k") } }
+    print("TIME", (c.now - t0) / .microseconds(1))
 default: fatalError()
 }
 print("END")
