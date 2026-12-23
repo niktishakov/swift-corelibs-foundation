@@ -16,7 +16,7 @@ jobs:
       fail-fast: false
       matrix:
         case: [old, fix1, fix2]
-        san: [none, thread]
+        san: [thread]
     steps:
       - uses: actions/checkout@v4
       - run: cp .github/variants/${{ matrix.case }}.c Sources/CoreFoundation/CFApplicationPreferences.c
@@ -29,22 +29,23 @@ jobs:
         run: |
           set +e
           bin=$(find -L .build -name BreakProbe -type f -perm -u+x | grep -v dSYM | head -1)
-          export TSAN_OPTIONS="exitcode=0 halt_on_error=0"
-          tag="${{ matrix.case }}/${{ matrix.san }}"
-          for mode in saved bundle sync many; do
-            if [ "${{ matrix.san }}" = none ]; then n=300; case $mode in sync|many) n=40;; esac
-            else n=40; case $mode in sync) n=10;; many) n=3;; esac; fi
-            : > all.err; : > all.out; : > rc.txt; rm -f broken.err
-            for i in $(seq $n); do
-              export HOME=$(mktemp -d); mkdir -p "$HOME/.config"
-              [ $mode = saved ] && "$bin" seed > /dev/null 2>&1
-              timeout 400 "$bin" $mode > o.out 2> o.err; rc=$?
-              echo $rc >> rc.txt; [ $rc = 0 ] || cp o.err broken.err
-              cat o.out >> all.out; cat o.err >> all.err
+          tag="${{ matrix.case }}"
+          for bugs in 1 0; do
+            export TSAN_OPTIONS="exitcode=66 halt_on_error=0 report_bugs=$bugs"
+            for mode in saved bundle sync many; do
+              n=40; case $mode in sync) n=10;; many) n=3;; esac
+              : > all.out; : > rc.txt; : > why.txt; rm -f noend.err
+              for i in $(seq $n); do
+                export HOME=$(mktemp -d); mkdir -p "$HOME/.config"
+                [ $mode = saved ] && "$bin" seed > /dev/null 2>&1
+                timeout 400 "$bin" $mode > o.out 2> o.err; rc=$?
+                e=$(grep -c '^END' o.out); echo "end$e-rc$rc" >> rc.txt; cat o.out >> all.out
+                [ $e = 0 ] && { cp o.err noend.err; grep -E "nested bug|DEADLYSIGNAL|ERROR: |FATAL|CHECK failed|Fatal error" o.err | sed -E 's/[0-9]{3,}/N/g' | sort -u >> why.txt; }
+              done
+              echo "RESULT $tag reports=$bugs $mode runs=$n bad=$(grep -c '^BAD' all.out) $(sort rc.txt | uniq -c | awk '{print $2"x"$1}' | tr '\n' ' ')"
+              sort why.txt | uniq -c | sort -rn | head -6 | sed "s#^#WHY $tag $mode #"
+              [ -f noend.err ] && { tail -12 noend.err | cut -c1-200 | sed "s#^#TAIL $tag $mode | #"; }
             done
-            echo "RESULT $tag $mode runs=$n ended=$(grep -c '^END' all.out) bad=$(grep -c '^BAD' all.out) exit-codes=$(sort rc.txt | uniq -c | awk '{print $2"x"$1}' | tr '\n' ',')"
-            grep '^SUMMARY: ' all.err | sed -E 's#/[^ ]*/##; s#:[0-9]+:[0-9]+##' | sort | uniq -c | sort -rn | head -25 | sed "s#^#SUM $tag $mode #"
-            [ -f broken.err ] && { echo "BROKEN $tag $mode"; grep -nE "ERROR: |DEADLYSIGNAL|Fatal|FATAL|CHECK" broken.err | head; tail -40 broken.err | cut -c1-220; echo "BROKEN-END"; }
           done
           true
       - name: New test 20 times and the whole suite
